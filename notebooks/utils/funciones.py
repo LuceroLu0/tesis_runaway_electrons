@@ -62,7 +62,6 @@ def inferir_detectores(shot_no, timeout=10, imprimir=True):
     except requests.exceptions.RequestException as e:
         if imprimir == True:
             print(f"  No se pudo leer {url_sh}: {e}")
-    
     # Intento 2: detección por prueba
     if imprimir == True:
         print(f"  Infiriendo canales por disponibilidad...")
@@ -146,9 +145,10 @@ def choose_n_bins(n_pulsos):
 
 def find_edges_hist(pulse_amp, channel, n_bins):
     """Recibe las amplitudes de los peaks en mV y calcula n y edges necesarios para graficar posteriormente el histograma"""
+    # ARREGLAR
     if channel == 3:
         rango_max = 250
-    else:
+    elif channel == 6:
         rango_max = 1100
     ampl = np.linspace(0, rango_max, n_bins)
     n, edges = np.histogram(pulse_amp, bins=ampl)
