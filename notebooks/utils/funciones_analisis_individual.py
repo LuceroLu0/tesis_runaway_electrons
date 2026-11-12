@@ -15,7 +15,6 @@ import numpy as np
 import pandas as pd
 from scipy.signal import find_peaks
 from lmfit import Parameters, minimize
-import pandas as pd
 
 GOLEM = "http://golem.fjfi.cvut.cz/shots"
 
@@ -392,7 +391,7 @@ def find_edges_hist(pulse_amp, centellador, n_bins):
         rango_max = 250
     elif centellador == "lyso":
         # LYSO detecta hasta ~1070 mV
-        rango_max = 1100
+        rango_max = 1200
     ampl = np.linspace(0, rango_max, n_bins)
     n, edges = np.histogram(pulse_amp, bins=ampl)
     centre = (edges[1:] + edges[:-1]) / 2
@@ -546,15 +545,26 @@ def graficar_lyso(axes, shot_no, t_lyso, v_lyso, ip_data, u_loop_data, ne_data):
     ax3.set_title(f'Señal LYSO + ne (shot {shot_no})')    
     return axes
 
-def graficar_hist_cebr(ax, shot_no, n, edges, centre, log=True):
+def graficar_hist_cebr(ax, shot_no, n_cebr, edges, centre):
     """Genera histograma para CeBr"""
     ancho = np.diff(edges)
-    ax.bar(centre, n, width=ancho, align='center',
-           color='tab:blue', alpha=0.7,
-           edgecolor='black', linewidth=0.4)
-    ax.set_xlabel('U [mV]')
-    ax.set_ylabel('N [-]')
-    ax.set_title(f'Histograma de amplitudes CeBr (shot {shot_no})')
-    if log==True:
-        ax.set_yscale('log')
+    ax.bar(centre, n_cebr, width=ancho, align='center',
+           color='tab:blue', alpha=0.7, linewidth=0.4)
+    ax.set_xlabel('Amplitud de pulso U [mV]')
+    ax.set_ylabel('Cuentas N [-]')
+    ax.set_title(f'Histograma CeBr-a (shot {shot_no})')
+    # Escala logarítmica recomendada para ver colas de alta energía
+    ax.set_yscale('log')
+    return ax
+
+def graficar_hist_lyso(ax, shot_no, n_lyso, edges, centre):
+    """Genera histograma para CeBr"""
+    ancho = np.diff(edges)
+    ax.bar(centre, n_lyso, width=ancho, align='center',
+           color='tab:green', alpha=0.7, linewidth=0.4)
+    ax.set_xlabel('Amplitud de pulso U [mV]')
+    ax.set_ylabel('Cuentas N [-]')
+    ax.set_title(f'Histograma LYSO (shot {shot_no})')
+    # Escala logarítmica recomendada para ver colas de alta energía
+    ax.set_yscale('log')
     return ax
