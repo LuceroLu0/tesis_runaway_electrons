@@ -3,6 +3,7 @@ import time
 import io
 import re
 import os
+import shutil
 import tempfile
 import numpy as np
 import pandas as pd
@@ -172,7 +173,11 @@ def load_channel(shot_no, channel, retries=3, timeout=120):
         if descargar_archivo_robusto(url_wfm, wfm_path, retries=retries, timeout=timeout):
             time_arr, volts_arr = lect.readwfm(wfm_path)
             if os.path.exists(wfm_path):
-                os.remove(wfm_path)
+                dest_dir = "./data_shots"
+                os.makedirs(dest_dir, exist_ok=True)
+                dest_path = os.path.join(dest_dir, os.path.basename(wfm_path))
+                shutil.move(wfm_path, dest_path)
+                print(f"Guardao wfm en: {dest_path}")
             return time_arr, volts_arr
     except Exception as e:
         if os.path.exists(wfm_path):

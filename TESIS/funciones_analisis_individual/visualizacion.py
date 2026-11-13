@@ -1,6 +1,9 @@
+import matplotlib.pyplot as plt
 from matplotlib.ticker import AutoMinorLocator
 from matplotlib.gridspec import GridSpec
 import numpy as np
+
+from funciones_analisis_individual import procesamiento as proce
 
 # ----- GRÁFICOS -----
 
@@ -191,3 +194,67 @@ def graficar_espectro(ax, energia_f, n_f, A, B, Er,  max_energy, log=True, ylim_
         ax.set_ylim(bottom=ylim_bottom)
     ax.legend(loc='best')
     return ax
+
+def hist_cebr_por_fases(shot_no, amp_cebr, bins_cebr, t_pk_cebr, fases):
+    """Genera un histograma por fase para CeBr"""
+    # Queremos que los 3 histogramas usen los mismos bins que el original (total)
+    bins_globales = np.linspace(0, 250, bins_cebr)
+    # Creamos la figura con 3 subplots (uno al lado del otro)
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4), sharey=True)
+    nombres_fases = ['Start-Up', 'Flat-Top', 'Ramp-Down']
+    colores = ['tab:green', 'tab:orange', 'tab:red']
+    for ax, nombre, color in zip(axes, nombres_fases, colores):
+        # Extraemos el inicio y fin de la fase
+        t_ini, t_fin = fases[nombre]
+        # Filtramos los picos que caen en esta fase
+        mask = (t_pk_cebr >= t_ini) & (t_pk_cebr < t_fin)
+        amp_fase = amp_cebr[mask]
+        # Calculamos el histograma usando los bordes globales
+        n, edges = np.histogram(amp_fase, bins=bins_globales)
+        centers = (edges[1:] + edges[:-1]) / 2
+        ancho = np.diff(edges)
+        # Graficamos
+        ax.bar(centers, n, width=ancho, align='center', 
+                   color=color, alpha=0.7, edgecolor='black', linewidth=0.4)
+        # Formato
+        ax.set_yscale('log')
+        ax.set_ylim(bottom=0.5) # Evita el error de log(0)
+        ax.set_title(f'{nombre}\n(N = {len(amp_fase)} pulsos)')
+        ax.set_xlabel('Amplitud [mV]')
+        ax.grid(alpha=0.3)
+    axes[0].set_ylabel('Conteos')
+    fig.suptitle(f'Histograma CeBr por fases (Shot {shot_no})', fontsize=14)
+    plt.tight_layout()
+    plt.show()
+
+def hist_lyso_por_fases(shot_no, amp_lyso, bins_lyso, t_pk_lyso, fases):
+    """Genera un histograma por fase para LYSO"""
+    # Queremos que los 3 histogramas usen los mismos bins que el original (total)
+    bins_globales = np.linspace(0, 250, bins_lyso)
+    # Creamos la figura con 3 subplots (uno al lado del otro)
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4), sharey=True)
+    nombres_fases = ['Start-Up', 'Flat-Top', 'Ramp-Down']
+    colores = ['tab:green', 'tab:orange', 'tab:red']
+    for ax, nombre, color in zip(axes, nombres_fases, colores):
+        # Extraemos el inicio y fin de la fase
+        t_ini, t_fin = fases[nombre]
+        # Filtramos los picos que caen en esta fase
+        mask = (t_pk_lyso >= t_ini) & (t_pk_lyso < t_fin)
+        amp_fase = amp_lyso[mask]
+        # Calculamos el histograma usando los bordes globales
+        n, edges = np.histogram(amp_fase, bins=bins_globales)
+        centers = (edges[1:] + edges[:-1]) / 2
+        ancho = np.diff(edges)
+        # Graficamos
+        ax.bar(centers, n, width=ancho, align='center', 
+                   color=color, alpha=0.7, edgecolor='black', linewidth=0.4)
+        # Formato
+        ax.set_yscale('log')
+        ax.set_ylim(bottom=0.5) # Evita el error de log(0)
+        ax.set_title(f'{nombre}\n(N = {len(amp_fase)} pulsos)')
+        ax.set_xlabel('Amplitud [mV]')
+        ax.grid(alpha=0.3)
+    axes[0].set_ylabel('Conteos')
+    fig.suptitle(f'Histograma LYSO por fases (Shot {shot_no})', fontsize=14)
+    plt.tight_layout()
+    plt.show()
