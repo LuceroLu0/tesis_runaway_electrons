@@ -3,15 +3,15 @@ import time
 import io
 import re
 import os
-import shutil
-import tempfile
 import numpy as np
 import pandas as pd
+from scipy import constants, signal, interpolate
 from scipy.signal import find_peaks
 from lmfit import Parameters, minimize
 import pandas as pd
 
 from funciones_analisis_individual import lectura_wfm as lect
+from funciones_analisis_individual import spectrometry_analyzer as spect
 GOLEM = "http://golem.fjfi.cvut.cz/shots"
 
 
@@ -110,6 +110,12 @@ def load_data_from_url(url, column_names, timeout=30, retries=3, **kwargs):
                 print(f"Advertencia: No se pudo cargar desde {url}. Error: {e}")
                 return pd.DataFrame(columns=column_names)
 
+def load_bt(shot_no):
+    """Descarga el campo magnético toroidal (tiempo en MILISEGUNDOS)"""
+    base_url = f"{GOLEM}/{shot_no}/Diagnostics"
+    bt_data = load_data_from_url(f"{base_url}/BasicDiagnostics/Results/Bt.csv", ['time_ms', 'Bt'])
+    return bt_data
+
 def load_ip(shot_no):
     """Descarga la corriente de plasma (tiempo en MILISEGUNDOS)"""
     base_url = f"{GOLEM}/{shot_no}/Diagnostics"
@@ -148,36 +154,45 @@ def descargar_archivo_robusto(url, destino_path, retries=3, timeout=90, chunk_si
                 continue
     return False
 
-def load_channel(shot_no, channel, retries=3, timeout=120):
+def load_channel(shot_no, channel, retries=3, timeout=120, forzar_descarga=False):
     """Descarga la señal del scintillator por canal (tiempo en SEGUNDOS) de forma robusta.
-    Intenta cargar primero el archivo .csv con pandas; si no existe o falla, carga el .wfm"""
+    1) Primero busca en local (dest_dir) si existe el archivo en .csv o .wfm para funcionar sin internet.
+    2) Si no existe localmente, descarga .csv o .wfm y lo guarda en dest_dir."""
+    # Primero hagamos una lectura rápida desde caché local
+    dest_dir = "./data_shots"
+    os.makedirs(dest_dir, exist_ok=True)
+    csv_path = os.path.join(dest_dir, f"golem_{shot_no}_ch{channel}.csv")
+    wfm_path = os.path.join(dest_dir, f"golem_{shot_no}_ch{channel}.wfm")
+    if not forzar_descarga:
+        if os.path.exists(csv_path) and os.path.getsize(csv_path) > 0:
+            try:
+                df = pd.read_csv(csv_path, header=None, names=["time", "voltage"])
+                return df["time"].values, df["voltage"].values
+            except Exception as e:
+                print(f"Advertencia: {csv_path} local corrupto ({e}), se reintentará descarga...")
+        if os.path.exists(wfm_path) and os.path.getsize(wfm_path) > 0:
+            try:
+                return lect.readwfm(wfm_path)
+            except Exception as e:
+                print(f"Advertencia: {wfm_path} local corrupto ({e}), se reintentará descarga...")
+    # Ahora sí, descargamos desde GOLEM y guardamos
     base_url = f"{GOLEM}/{shot_no}/Devices/Oscilloscopes/TektrMSO58-a/ch{channel}"
-    # Almacenamos temporalmente los archivos descargados
-    temp_dir = tempfile.gettempdir()
-    # Intento 1: Descargar y leer .csv
+    # Intento 1: Descargar, leer y guardar .csv
     url_csv = f"{base_url}.csv"
-    csv_path = os.path.join(temp_dir, f"golem_{shot_no}_ch{channel}.csv")
     try:
         if descargar_archivo_robusto(url_csv, csv_path, retries=retries, timeout=timeout):
             df = pd.read_csv(csv_path, header=None, names=["time", "voltage"])
-            if os.path.exists(csv_path):
-                os.remove(csv_path)
+            print(f"Guardado csv en: {csv_path}")
             return df["time"].values, df["voltage"].values
     except Exception:
         if os.path.exists(csv_path):
             os.remove(csv_path)
-    # Intento 2: Descargar y leer .wfm binario
+    # Intento 2: Descargar, leer y guardar .wfm binario
     url_wfm = f"{base_url}.wfm"
-    wfm_path = os.path.join(temp_dir, f"golem_{shot_no}_ch{channel}.wfm")
     try:
         if descargar_archivo_robusto(url_wfm, wfm_path, retries=retries, timeout=timeout):
             time_arr, volts_arr = lect.readwfm(wfm_path)
-            if os.path.exists(wfm_path):
-                dest_dir = "./data_shots"
-                os.makedirs(dest_dir, exist_ok=True)
-                dest_path = os.path.join(dest_dir, os.path.basename(wfm_path))
-                shutil.move(wfm_path, dest_path)
-                print(f"Guardao wfm en: {dest_path}")
+            print(f"Guardado wfm en: {wfm_path}")
             return time_arr, volts_arr
     except Exception as e:
         if os.path.exists(wfm_path):
@@ -185,31 +200,111 @@ def load_channel(shot_no, channel, retries=3, timeout=120):
         print(f"Advertencia: no se pudo cargar ch{channel} ni en .csv ni en .wfm para el shot {shot_no}: {e}")
     return np.array([]), np.array([])
 
+# Los siguientes diagnósticos se calculan, no se cargan directamente como los anteriores
 
+## ~~~~~ EXTRAÍDO Y MODIFICADO DEL VISUALIZADOR BÁSICO DE GOLEM ~~~~~
+def electron_temperature_Spitzer_eV(eta_measured, Z_eff=3, eps=0, coulomb_logarithm=14):
+    """Calcula Te [eV] a partir de la resistividad de Spitzer"""
+    if not isinstance(eta_measured, pd.Series) or eta_measured.empty:
+        return pd.Series(dtype=float)
+    eta_s = eta_measured / Z_eff * (1 - np.sqrt(eps))**2
+    term = 1.96 * constants.epsilon_0**2 / (np.sqrt(constants.m_e) * constants.elementary_charge**2 * coulomb_logarithm)
+    Te_eV = (term * eta_s)**(-2 / 3) / (constants.elementary_charge * 2 * np.pi)
+    return Te_eV.replace([np.inf, -np.inf], np.nan)
+## ~~~~~ ~~~~~
+
+def calculo_temperatura_electronica(ip_data, bt_data, u_loop_data):
+    if not ip_data.empty and not u_loop_data.empty:
+        combined_data = pd.merge(ip_data, u_loop_data, on='time_ms', how='outer')
+        combined_data = pd.merge(combined_data, bt_data, on='time_ms', how='outer').interpolate().fillna(0)
+        R0, a0, nu = 0.4, 0.085, 2
+        combined_data['R'], combined_data['a'] = R0, a0
+        combined_data['j_avg_a'] = combined_data['Ip'] * 1e3 / (np.pi * combined_data['a']**2)
+        combined_data['j_0'] = combined_data['j_avg_a'] * (nu + 1)
+        l_i = np.log(1.65 + 0.89 * nu)
+        combined_data['L_p'] = constants.mu_0 * combined_data['R'] * (np.log(8 * combined_data['R'] / combined_data['a']) - 7/4 + l_i / 2)
+        dt = np.diff(combined_data['time_ms'].values[:2]).item() if len(combined_data['time_ms'].values) > 1 else 1.0
+        n_win = max(5, int(0.5 / dt) + (1 - int(0.5 / dt) % 2)) if dt > 0 else 5
+        combined_data['dIp_dt'] = signal.savgol_filter(combined_data['Ip'] * 1e3, n_win, 3, 1, delta=dt * 1e-3)
+        combined_data['E_phi'] = (combined_data['U_loop'] - combined_data['L_p'] * combined_data['dIp_dt']) / (2 * np.pi * combined_data['R'])
+        combined_data['eta_0'] = combined_data['E_phi'] / combined_data['j_0'].replace(0, np.nan)
+        combined_data['eta_avg_a'] = combined_data['E_phi'] / combined_data['j_avg_a'].replace(0, np.nan)
+        combined_data['Te_0'] = electron_temperature_Spitzer_eV(combined_data['eta_0'], eps=combined_data['a']/combined_data['R'])
+        combined_data['Te_avg_a'] = electron_temperature_Spitzer_eV(combined_data['eta_avg_a'], eps=combined_data['a']/combined_data['R'])
+        te_data = combined_data[['time_ms', 'Te_0', 'Te_avg_a']]
+    else:
+        te_data = pd.DataFrame(columns=['time_ms', 'Te_0', 'Te_avg_a'])
+    return te_data
+
+def calculo_tiempo_confinamiento(ip_data, u_loop_data, ne_data):
+    if not ne_data.empty and not ip_data.empty and not u_loop_data.empty:
+        Ip_interp = interpolate.interp1d(ip_data['time_ms'], ip_data['Ip'], bounds_error=False, fill_value=np.nan)(ne_data['time_ms'])
+        U_l_interp = interpolate.interp1d(u_loop_data['time_ms'], u_loop_data['U_loop'], bounds_error=False, fill_value=np.nan)(ne_data['time_ms'])
+        valid_idx = (ne_data['ne'] > 0) & (Ip_interp > 0) & (U_l_interp > 0)
+        tau = (1.0345 * ne_data['ne'][valid_idx]) / (16e19 * Ip_interp[valid_idx]**(1/3) * U_l_interp[valid_idx]**(5/3))
+        confinement_time_data = pd.DataFrame({'time_ms': ne_data['time_ms'][valid_idx], 'tau': tau.values})
+    else:
+        confinement_time_data = pd.DataFrame(columns=['time_ms', 'tau'])
+    return confinement_time_data
 
 # ----- SEPARACIÓN POR FASES -----
 
-def fases_desde_ip(ip_data, frac_umbral=0.1, frac_flat=0.8):
-    t = ip_data['time_ms'].to_numpy() / 1e3   # s
-    I = ip_data['Ip'].to_numpy()
+def corregir_offset_ip(ip_data, noise_time_ms=2.0):
+    """Devuelve t_ms e Ip corregida (en kA) descontando el offset basal pre-plasma (t<2ms)."""
+    t_ms = ip_data['time_ms'].to_numpy()
+    I_raw = ip_data['Ip'].to_numpy()
+    pre = t_ms < noise_time_ms
+    offset = np.nanmean(I_raw[pre]) if np.any(pre) else 0.0
+    return t_ms, (I_raw - offset)
+
+def find_plasma_formation_time(ip_data, threshold=0.01):
+    """Encuentra el tiempo [ms] donde Ip comienza a aumentar significativamente,
+    i.e, cuando supera threshold * Ip_max"""
+    # Función extraída y modificada desde el visualizador básico de GOLEM
+    if ip_data.empty or 'Ip' not in ip_data.columns:
+        return np.nan
+    time, ip = corregir_offset_ip(ip_data)
+    max_ip = np.nanmax(ip)
+    if not np.isfinite(max_ip) or max_ip <= 0:
+        return np.nan
+    # Threshold : fracción de Ip,max que consideraremos como el comienzo de la formación del plasma
+    above = np.where(ip > threshold * max_ip)[0]
+    return float(time[above[0]]) if len(above) > 0 else np.nan
+
+def fases_desde_ip(ip_data, frac_inicio=0.03, frac_umbral=0.01, frac_flat=0.8, margen_fin_ms=0.25):
+    """Separa la descarga en Start-Up, Flat-Top y Ramp_Dowm (tiempo en MILISEGUNDOS)"""
+    if ip_data.empty or 'Ip' not in ip_data.columns:
+        return None
+    t, I = corregir_offset_ip(ip_data)
     # Identifiquemos la corriente máxima
     Imax = np.nanmax(I)
-    above = I > frac_umbral * Imax
-    if not above.any():
+    if not np.isfinite(Imax) or Imax <= 0:
         return None
-    t0 = t[above][0]
-    t1 = t[above][-1]
+    # Filtremos
+    above_start = np.where(I > frac_inicio * Imax)[0]
+    if len(above_start) == 0:
+        return None
+    t0 = float(t[above_start[0]])
+    # Aplicamos suavizado ligero para el flat-top; así, si por ej. hay dientes de sierra, no fragmentaremos esta fase
+    win = max(5, int(len(I) * 0.01) | 1)
+    I_smooth = np.convolve(I, np.ones(win) / win, mode='same')
     # Usamos la derivada para detectar flattop
-    dI = np.gradient(I, t)
-    # flat = (condición para la corriente) & (condición para la pendiente)
-    flat = (I > frac_flat * Imax) & (np.abs(dI) < 0.2 * Imax / (t1 - t0))
-    if flat.any():
-        tf0 = t[flat][0]
-        tf1 = t[flat][-1]
+    dI = np.gradient(I_smooth, t)
+    # flat = (condición para el tiempo) & (condición para la corriente) & (condición para la pendiente, evitando dividir por 0)
+    flat = (t >= t0) & (I > frac_flat * Imax) & (np.abs(dI) < 0.2 * Imax / max(t[-1] - t0, 1e-3))
+    if np.any(flat):
+        tf0 = float(t[flat][0])
+        tf1 = float(t[flat][-1])
     else:
         # Si no hay flattop claro, usa el instante del máximo
-        tp = t[np.nanargmax(I)]
+        tp = float(t[np.nanargmax(I)])
         tf0 = tf1 = tp
+    # Finalmente, nos aseguramos de agarrar correctamente todos los peaks del ramp-down
+    below_end = np.where((t >= tf1) & (I <= frac_umbral * Imax))[0]
+    if len(below_end) > 0:
+        t1 = float(t[below_end[0]]) + margen_fin_ms
+    else:
+        t1 = float(t[-1])
     return {
         'Start-Up': (t0, tf0),
         'Flat-Top': (tf0, tf1),
@@ -286,17 +381,33 @@ def find_edges_hist(pulse_amp, centellador, n_bins):
 
 # ----- TRANSFORMACIÓN DE keV A eV PARA ESPECTRO DE ENERGÍA (CEBR) -----
 
-def get_voltage_detector(shot_no, parametro="U_NIM_A2", timeout=20):
-    """Lee el parámetro 'voltaje del PMT' del comando del disparo.
-    Devuelve el valor como float, o np.nan si no se encuentra."""
-    url = f"{GOLEM}/{shot_no}/Production/Parameters/FullCommandLine"
-    try:
-        r = requests.get(url, timeout=timeout)
-        r.raise_for_status()
-    except requests.exceptions.RequestException as e:
-        print(f"[warn] shot {shot_no}: fallo al descargar FullCommandLine ({e})")
-        return np.nan
-    m = re.search(rf"{parametro}=(-?[\d.]+)", r.text)
+def get_voltage_detector(shot_no, parametro="U_NIM_A2", timeout=20, forzar_descarga=False):
+    """Lee el parámetro 'voltaje del PMT' del comando del disparo, desde caché local o desde GOLEM"""
+    # Revisemos si ya lo tenemos descargado
+    dest_dir = "./data_shots"
+    os.makedirs(dest_dir, exist_ok=True)
+    txt_path = os.path.join(dest_dir, f"golem_{shot_no}_FullCommandLine.txt")
+    texto = None
+    if not forzar_descarga and os.path.exists(txt_path) and os.path.getsize(txt_path) > 0:
+        try:
+            with open(txt_path, "r", encoding="utf-8") as f:
+                texto = f.read()
+        except Exception:
+            texto = None
+    # Descargamos y guardamos si no está
+    if texto is None:
+        url = f"{GOLEM}/{shot_no}/Production/Parameters/FullCommandLine"
+        try:
+            r = requests.get(url, timeout=timeout)
+            r.raise_for_status()
+            texto = r.text
+            with open(txt_path, "w", encoding="utf-8") as f:
+                f.write(texto)
+        except requests.exceptions.RequestException as e:
+            print(f"[warn] shot {shot_no}: fallo al descargar FullCommandLine ({e})")
+            return np.nan
+    # Ahora sí, extraemos el voltaje del detector
+    m = re.search(rf"{parametro}=(-?[\d.]+)", texto)
     if m is None:
         print(f"[warn] shot {shot_no}: {parametro} no encontrado")
         return np.nan
@@ -321,11 +432,13 @@ def filter_bins(energia_keV, n_bins, n_min=2):
 
 def fce(params, x, y):
     """Devuelve un array de residuos (de la forma modelo - datos) para que fit minimice los cuadrados de estos"""
+    # Esta función viene de uno de los ipynb del equipo de GOLEM.
     A, B = params['A'], params['B']
     return A * np.exp(B * x) - y
 
 def ajustar_espectro(energia_eV, n_f, threshold_value=2):
     """Ajuste para el espectro de energías. Retorna energía promedio y máxima en eV"""
+    # Esta función viene de uno de los ipynb del equipo de GOLEM.
     params = Parameters()
     params.add('A', min=100, max=1e15)
     params.add('B', min=-0.05, max=0)
