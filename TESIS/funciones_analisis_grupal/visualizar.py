@@ -1,12 +1,14 @@
 import matplotlib.pyplot as plt
 from matplotlib.gridspec import GridSpec
 import numpy as np
+import gc
 
 from funciones_analisis_individual.visualizacion import preparar_signal_grafico
 
 
 def _calcular_xlim_grupo(datos_grupo, margen_fin_ms=3.5, paso_redondeo_ms=5.0):
     """Calcula el límite superior común en ms a partir de la descarga más larga del grupo."""
+    
     t_fines = []
     for shot_data in datos_grupo.values():
         fases = shot_data.get('fases')
@@ -20,6 +22,7 @@ def _calcular_xlim_grupo(datos_grupo, margen_fin_ms=3.5, paso_redondeo_ms=5.0):
 
 def graficar_centelladores_grupo(datos_grupo, titulo="Señales HXR por disparo (CeBr-a y LYSO)", etiquetas=None, xlim=None):
     """Figura 1: Grilla Nx2 (1 fila por disparo; columna izquierda CeBr-a, columna derecha LYSO)."""
+    
     if xlim is None:
         xlim = _calcular_xlim_grupo(datos_grupo)
     n_shots = len(datos_grupo)
@@ -54,8 +57,8 @@ def graficar_centelladores_grupo(datos_grupo, titulo="Señales HXR por disparo (
     axes[-1, 0].set_xlabel('Tiempo [ms]')
     axes[-1, 1].set_xlabel('Tiempo [ms]')
 
-    fig.suptitle(titulo, fontsize=14, y=0.99)
-    plt.tight_layout(rect=[0, 0, 1, 0.94])
+    fig.suptitle(titulo, fontsize=14, y=0.96)
+    fig.subplots_adjust(top=0.90)
     return fig, axes
 
 
@@ -136,50 +139,68 @@ def graficar_comparativa_grupo(datos_grupo, titulo="Comparativa de descargas", e
 # GRÁFICO TENDENCIA VS. PARÁMETRO DE CONTROL
 
 def graficar_tendencia_grupo(datos_grupo, valores_x, nombre_param_x="$B_{t,\\max}$ [T]", titulo="Tendencia HXR vs. parámetro de control"):
-    """Grafica conteos HXR por fase y parámetros del plasma vs. el parámetro variado entre disparos.
-    - valores_x: dict {shot_no: valor_numerico} (ej. {46490: 0.25, 46492: 0.36, ...})
-    """
+    """Grafica conteos HXR por fase y parámetros del plasma vs. el parámetro variado entre disparos"""
+    # Para cada shot tenemos la separación por fases y la detección de HXR.
+    # Podemos contar pulsos y clasificarlos según cuándo ocurririeron dentro de cada fase.
+
+    # Ordenamos de menor a mayor según el parámetro que estamos variando
     shots_ord = sorted(valores_x.keys(), key=lambda s: valores_x[s])
     x = [valores_x[s] for s in shots_ord]
-
-    su = [datos_grupo[s]['conteos_hxr']['Start-Up'] for s in shots_ord]
-    ft = [datos_grupo[s]['conteos_hxr']['Flat-Top'] for s in shots_ord]
-    rd = [datos_grupo[s]['conteos_hxr']['Ramp-Down'] for s in shots_ord]
-    tot = [datos_grupo[s]['conteos_hxr']['Total'] for s in shots_ord]
-
+    # Recordar que en procesar.py guardamos en diccionarios los datos de cada shot. Extramos los de CeBr
+    su_cebr = [datos_grupo[s]['conteos_hxr']['Start-Up'] for s in shots_ord]
+    ft_cebr = [datos_grupo[s]['conteos_hxr']['Flat-Top'] for s in shots_ord]
+    rd_cebr = [datos_grupo[s]['conteos_hxr']['Ramp-Down'] for s in shots_ord]
+    tot_cebr = [datos_grupo[s]['conteos_hxr']['Total'] for s in shots_ord]
+    # y los de LYSO
+    su_lyso = [datos_grupo[s]['conteos_lyso']['Start-Up'] for s in shots_ord]
+    ft_lyso = [datos_grupo[s]['conteos_lyso']['Flat-Top'] for s in shots_ord]
+    rd_lyso = [datos_grupo[s]['conteos_lyso']['Ramp-Down'] for s in shots_ord]
+    tot_lyso = [datos_grupo[s]['conteos_lyso']['Total'] for s in shots_ord]
+    
     ne_max = [datos_grupo[s]['ne']['ne'].max() * 1e-18 if not datos_grupo[s]['ne'].empty else np.nan for s in shots_ord]
     duracion = [
         (datos_grupo[s]['fases']['Ramp-Down'][1] - datos_grupo[s]['fases']['Start-Up'][0])
         if datos_grupo[s]['fases'] is not None else np.nan
-        for s in shots_ord
-    ]
+        for s in shots_ord]
+    
+    # Tendremos entonces 3 paneles
+    fig, (ax_cebr, ax_lyso, ax_pulsos) = plt.subplots(1, 3, figsize=(17, 4.8))
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 4.8))
+    # Panel 1: Conteos HXR por fase CeBr
+    ax_cebr.plot(x, tot_cebr, 'o-', color='black', lw=1.8, label='Total')
+    ax_cebr.plot(x, su_cebr, 's--', color='tab:green', label='Start-Up')
+    ax_cebr.plot(x, ft_cebr, '^--', color='tab:orange', label='Flat-Top')
+    ax_cebr.plot(x, rd_cebr, 'd--', color='tab:red', label='Ramp-Down')
+    # En el eje x tendremos el parámetro que estamos variando en el grupo
+    ax_cebr.set_xlabel(nombre_param_x)
+    ax_cebr.set_ylabel('Pulsos HXR detectados (CeBr-a)')
+    ax_cebr.set_title('Actividad RE por fase de la descarga')
+    ax_cebr.grid(True, linestyle='--', alpha=0.4)
+    ax_cebr.legend()
+    
+    # Panel 2: Conteos HXR por fase LYSO
+    ax_lyso.plot(x, tot_lyso, 'o-', color='black', lw=1.8, label='Total')
+    ax_lyso.plot(x, su_lyso, 's--', color='tab:green', label='Start-Up')
+    ax_lyso.plot(x, ft_lyso, '^--', color='tab:orange', label='Flat-Top')
+    ax_lyso.plot(x, rd_lyso, 'd--', color='tab:red', label='Ramp-Down')
+    ax_lyso.set_xlabel(nombre_param_x)
+    ax_lyso.set_ylabel('Pulsos HXR detectados (LYSO)')
+    ax_lyso.set_title('Actividad RE por fase — LYSO')
+    ax_lyso.grid(True, linestyle='--', alpha=0.4)
+    ax_lyso.legend()
 
-    # Panel 1: Conteos HXR por fase
-    ax1.plot(x, tot, 'o-', color='black', lw=1.8, label='Total')
-    ax1.plot(x, su, 's--', color='tab:green', label='Start-Up')
-    ax1.plot(x, ft, '^--', color='tab:orange', label='Flat-Top')
-    ax1.plot(x, rd, 'd--', color='tab:red', label='Ramp-Down')
-    ax1.set_xlabel(nombre_param_x)
-    ax1.set_ylabel('Pulsos HXR detectados (CeBr-a)')
-    ax1.set_title('Actividad RE por fase de la descarga')
-    ax1.grid(True, linestyle='--', alpha=0.4)
-    ax1.legend()
-
-    # Panel 2: Densidad máxima y duración del plasma
-    ax2_dur = ax2.twinx()
-    l1 = ax2.plot(x, ne_max, 'o-', color='tab:cyan', lw=1.8, label='$n_{e,\\max}$ [$10^{18}\\,\\mathrm{m}^{-3}$]')
-    l2 = ax2_dur.plot(x, duracion, 's--', color='tab:blue', lw=1.5, label='Duración plasma [ms]')
-    ax2.set_xlabel(nombre_param_x)
-    ax2.set_ylabel('$n_{e,\\max}$ [$10^{18}\\,\\mathrm{m}^{-3}$]', color='tab:cyan')
-    ax2_dur.set_ylabel('Duración [ms]', color='tab:blue')
-    ax2.set_title('Densidad y duración de la descarga')
-    ax2.grid(True, linestyle='--', alpha=0.4)
-
+    # Panel 3: Densidad máxima y duración del plasma
+    ax_pulsos_dur = ax_pulsos.twinx()
+    l1 = ax_pulsos.plot(x, ne_max, 'o-', color='tab:cyan', lw=1.8, label='$n_{e,\\max}$ [$10^{18}\\,\\mathrm{m}^{-3}$]')
+    l2 = ax_pulsos_dur.plot(x, duracion, 's--', color='tab:blue', lw=1.5, label='Duración plasma [ms]')
+    ax_pulsos.set_xlabel(nombre_param_x)
+    ax_pulsos.set_ylabel('$n_{e,\\max}$ [$10^{18}\\,\\mathrm{m}^{-3}$]', color='tab:cyan')
+    ax_pulsos_dur.set_ylabel('Duración [ms]', color='tab:blue')
+    ax_pulsos.set_title('Densidad y duración de la descarga')
+    ax_pulsos.grid(True, linestyle='--', alpha=0.4)
     lineas = l1 + l2
-    ax2.legend(lineas, [l.get_label() for l in lineas], loc='best')
+    ax_pulsos.legend(lineas, [l.get_label() for l in lineas], loc='best')
 
     fig.suptitle(titulo, fontsize=13)
     fig.tight_layout()
-    return fig, (ax1, ax2)
+    return fig, (ax_cebr, ax_lyso, ax_pulsos)

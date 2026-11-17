@@ -8,10 +8,8 @@ import pandas as pd
 from scipy import constants, signal, interpolate
 from scipy.signal import find_peaks
 from lmfit import Parameters, minimize
-import pandas as pd
 
 from funciones_analisis_individual import lectura_wfm as lect
-from funciones_analisis_individual import spectrometry_analyzer as spect
 GOLEM = "http://golem.fjfi.cvut.cz/shots"
 
 
@@ -173,6 +171,9 @@ def load_channel(shot_no, channel, retries=3, timeout=120, forzar_descarga=False
         if os.path.exists(wfm_path) and os.path.getsize(wfm_path) > 0:
             try:
                 return lect.readwfm(wfm_path)
+            except MemoryError:
+                print(f"  [RAM] Memoria insuficiente para abrir {wfm_path}. Libera RAM y reintenta.")
+                return np.array([]), np.array([])
             except Exception as e:
                 print(f"Advertencia: {wfm_path} local corrupto ({e}), se reintentará descarga...")
     # Ahora sí, descargamos desde GOLEM y guardamos

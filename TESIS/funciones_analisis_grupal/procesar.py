@@ -12,6 +12,18 @@ GOLEM = "http://golem.fjfi.cvut.cz/shots"
 
 # ----- PROCESAMIENTO DE SHOTS -----
 
+def contar_pulsos_por_fase(t_picos_ms, fases):
+    """Cuenta cuántos pulsos (en ms) caen dentro de cada fase de Ip."""
+    conteos = {'Start-Up': 0, 'Flat-Top': 0, 'Ramp-Down': 0, 'Total': int(len(t_picos_ms))}
+    if fases is not None:
+        for fase in ('Start-Up', 'Flat-Top', 'Ramp-Down'):
+            if fase in fases and fases[fase] is not None:
+                t_ini, t_fin = fases[fase]
+                if not (np.isnan(t_ini) or np.isnan(t_fin)):
+                    conteos[fase] = int(np.sum((t_picos_ms >= t_ini) & (t_picos_ms <= t_fin)))
+    return conteos
+
+
 def cargar_shot(shot_no, imprimir=True):
     # Nos basamos en la función load_shot de la clase TokamakDataViewer
     """ Descarga y procesa en memoria RAM los datos de un disparo de GOLEM
@@ -34,6 +46,20 @@ def cargar_shot(shot_no, imprimir=True):
     canal_lyso = detectores.get('LYSO')
     t_cebr, v_cebr = load_channel(shot_no, canal_cebr)
     t_lyso, v_lyso = load_channel(shot_no, canal_lyso)
+    # y vemos el conteo de pulsos HXR por fase
+    if len(t_cebr) > 0:
+        off_cebr, rms_cebr = get_offset_and_noise(t_cebr, v_cebr)
+        _, t_picos_cebr = find_pulse_peaks(True, t_cebr, v_cebr, off_cebr, rms_cebr)
+        conteos_cebr = contar_pulsos_por_fase(t_picos_cebr * 1e3, fases)
+    else:
+        conteos_cebr = {'Start-Up': 0, 'Flat-Top': 0, 'Ramp-Down': 0, 'Total': 0}
+
+    if len(t_lyso) > 0:
+        off_lyso, rms_lyso = get_offset_and_noise(t_lyso, v_lyso)
+        _, t_picos_lyso = find_pulse_peaks(False, t_lyso, v_lyso, off_lyso, rms_lyso)
+        conteos_lyso = contar_pulsos_por_fase(t_picos_lyso * 1e3, fases)
+    else:
+        conteos_lyso = {'Start-Up': 0, 'Flat-Top': 0, 'Ramp-Down': 0, 'Total': 0}    
     
     # Imprimimos en pantalla
     if imprimir:
@@ -52,20 +78,24 @@ def cargar_shot(shot_no, imprimir=True):
             te_avg_med = te_activo['Te_avg_a'].median() if not te_activo.empty else np.nan
             tau_med_us = tau_activo['tau'].median() * 1e6 if not tau_activo.empty else np.nan
         else:
-            duracion_ms = te0_med = te_avg_med = tau_med_us = np.nan
-        print(f"----- SHOT: {shot_no} (duración: {duracion_ms:.2f} ms) -----")
+            t_ini = t_fin = duracion_ms = te0_med = te_avg_med = tau_med_us = np.nan
+        print(f"----- SHOT: {shot_no} -----")
         print(f"  Bt_max     = {bt_max:.3f} T")
         print(f"  Ip_max     = {ip_max:.3f} kA")
         print(f"  U_loop_max = {ul_max:.3f} V")
         print(f"  ne_max     = {ne_max:.2e} m^-3")
         print(f"  Te_0 (med) = {te0_med:.1f} eV  |  Te_avg (med) = {te_avg_med:.1f} eV")
         print(f"  tau_e(med) = {tau_med_us:.1f} us")
-        print(f"  CeBr-a (ch{canal_cebr}) : N = {len(t_cebr)} puntos")
-        print(f"                t ∈ [{t_cebr.min()*1e3:.3f}, {t_cebr.max()*1e3:.3f}] ms")
-        print(f"                volts ∈ [{v_cebr.min():.5f}, {v_cebr.max():.5f}] V")
+        print(f"  La descarga empezó a los {t_ini:.3f} ms y terminó a los {t_fin:.3f} ms")
+        print(f"  Duración total: {duracion_ms:.3f} ms")
+        print(f"  CeBr-a(ch{canal_cebr}): N = {len(t_cebr)} puntos")
+        print(f"               t ∈ [{t_cebr.min()*1e3:.3f}, {t_cebr.max()*1e3:.3f}] ms")
+        print(f"               volts ∈ [{v_cebr.min():.5f}, {v_cebr.max():.5f}] V")
+        print(f"               pulsos = {conteos_cebr['Total']} (S-U: {conteos_cebr['Start-Up']}, F-T: {conteos_cebr['Flat-Top']}, R-D: {conteos_cebr['Ramp-Down']})")
         print(f"  LYSO (ch{canal_lyso}) : N = {len(t_lyso)} puntos")
-        print(f"                t ∈ [{t_lyso.min()*1e3:.3f}, {t_lyso.max()*1e3:.3f}] ms")
-        print(f"                volts ∈ [{v_lyso.min():.5f}, {v_lyso.max():.5f}] V")
+        print(f"               t ∈ [{t_lyso.min()*1e3:.3f}, {t_lyso.max()*1e3:.3f}] ms")
+        print(f"               volts ∈ [{v_lyso.min():.5f}, {v_lyso.max():.5f}] V")
+        print(f"               pulsos = {conteos_lyso['Total']} (S-U: {conteos_lyso['Start-Up']}, F-T: {conteos_lyso['Flat-Top']}, R-D: {conteos_lyso['Ramp-Down']})\n")
     return {
         'Bt': bt_data,
         'Ip': ip_data,
@@ -75,8 +105,11 @@ def cargar_shot(shot_no, imprimir=True):
         'confinement_time': confinement_time_data,
         'fases' : fases,
         'CeBr': (t_cebr, v_cebr),
-        'LYSO' : (t_lyso, v_lyso)
+        'LYSO' : (t_lyso, v_lyso),
+        'conteos_hxr': conteos_cebr,
+        'conteos_lyso': conteos_lyso
     }
+
 
 def procesar_grupo_shots(lista_shots, imprimir=True):
     """Procesa en memoria una lista de disparos y devuelve {shot_number: shot_data}."""
