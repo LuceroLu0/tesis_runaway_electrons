@@ -26,7 +26,8 @@ def graficar_centelladores_grupo(datos_grupo, titulo="Señales HXR por disparo (
     if xlim is None:
         xlim = _calcular_xlim_grupo(datos_grupo)
     n_shots = len(datos_grupo)
-    fig, axes = plt.subplots(n_shots, 2, figsize=(15, 2.7 * n_shots), sharex=True, squeeze=False)
+    alto_fig = max(5.5, 2.7 * n_shots)
+    fig, axes = plt.subplots(n_shots, 2, figsize=(13, alto_fig), sharex=True, squeeze=False)
     colores = plt.cm.tab10.colors
 
     for idx, (shot_no, data) in enumerate(datos_grupo.items()):
@@ -57,8 +58,8 @@ def graficar_centelladores_grupo(datos_grupo, titulo="Señales HXR por disparo (
     axes[-1, 0].set_xlabel('Tiempo [ms]')
     axes[-1, 1].set_xlabel('Tiempo [ms]')
 
-    fig.suptitle(titulo, fontsize=14, y=0.96)
-    fig.subplots_adjust(top=0.90)
+    fig.suptitle(titulo, fontsize=14, y=0.98)
+    fig.subplots_adjust(top=1.0 - (0.75 / alto_fig))
     return fig, axes
 
 
