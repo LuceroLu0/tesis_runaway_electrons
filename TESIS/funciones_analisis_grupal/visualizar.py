@@ -174,7 +174,7 @@ def graficar_tendencia_grupo(datos_grupo, valores_x, nombre_param_x="$B_{t,\\max
     # En el eje x tendremos el parámetro que estamos variando en el grupo
     ax_cebr.set_xlabel(nombre_param_x)
     ax_cebr.set_ylabel('Pulsos HXR detectados (CeBr-a)')
-    ax_cebr.set_title('Actividad RE por fase de la descarga')
+    ax_cebr.set_title('Actividad RE por fase — CeBr-a')
     ax_cebr.grid(True, linestyle='--', alpha=0.4)
     ax_cebr.legend()
     
