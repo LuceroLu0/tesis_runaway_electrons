@@ -85,8 +85,7 @@ def inferir_detectores(shot_no, timeout=10, imprimir=True):
         3: 'CeBr-a',
         4: 'CeBr-b',
         5: 'NaITl-a',
-        6: 'LYSO',
-    }
+        6: 'LYSO'}
     detectores = {mapeo_convencional[ch]: ch for ch in canales if ch in mapeo_convencional}
     return detectores
 
@@ -212,7 +211,6 @@ def electron_temperature_Spitzer_eV(eta_measured, Z_eff=3, eps=0, coulomb_logari
     term = 1.96 * constants.epsilon_0**2 / (np.sqrt(constants.m_e) * constants.elementary_charge**2 * coulomb_logarithm)
     Te_eV = (term * eta_s)**(-2 / 3) / (constants.elementary_charge * 2 * np.pi)
     return Te_eV.replace([np.inf, -np.inf], np.nan)
-## ~~~~~ ~~~~~
 
 def calculo_temperatura_electronica(ip_data, bt_data, u_loop_data):
     if not ip_data.empty and not u_loop_data.empty:
@@ -248,6 +246,10 @@ def calculo_tiempo_confinamiento(ip_data, u_loop_data, ne_data):
         confinement_time_data = pd.DataFrame(columns=['time_ms', 'tau'])
     return confinement_time_data
 
+## ~~~~~ ~~~~~
+
+
+
 # ----- SEPARACIÓN POR FASES -----
 
 def corregir_offset_ip(ip_data, noise_time_ms=2.0):
@@ -272,7 +274,7 @@ def find_plasma_formation_time(ip_data, threshold=0.01):
     above = np.where(ip > threshold * max_ip)[0]
     return float(time[above[0]]) if len(above) > 0 else np.nan
 
-def fases_desde_ip(ip_data, frac_inicio=0.03, frac_umbral=0.01, frac_flat=0.8, margen_fin_ms=0.25):
+def fases_desde_ip(ip_data, frac_inicio=0.03, frac_umbral=0.05, frac_flat=0.85, margen_fin_ms=0.10):
     """Separa la descarga en Start-Up, Flat-Top y Ramp_Dowm (tiempo en MILISEGUNDOS)"""
     if ip_data.empty or 'Ip' not in ip_data.columns:
         return None
@@ -281,36 +283,84 @@ def fases_desde_ip(ip_data, frac_inicio=0.03, frac_umbral=0.01, frac_flat=0.8, m
     Imax = np.nanmax(I)
     if not np.isfinite(Imax) or Imax <= 0:
         return None
-    # Filtremos
+    # Filtremos según inicio de la descarga
     above_start = np.where(I > frac_inicio * Imax)[0]
     if len(above_start) == 0:
         return None
     t0 = float(t[above_start[0]])
-    # Aplicamos suavizado ligero para el flat-top; así, si por ej. hay dientes de sierra, no fragmentaremos esta fase
-    win = max(5, int(len(I) * 0.01) | 1)
-    I_smooth = np.convolve(I, np.ones(win) / win, mode='same')
-    # Usamos la derivada para detectar flattop
-    dI = np.gradient(I_smooth, t)
-    # flat = (condición para el tiempo) & (condición para la corriente) & (condición para la pendiente, evitando dividir por 0)
-    flat = (t >= t0) & (I > frac_flat * Imax) & (np.abs(dI) < 0.2 * Imax / max(t[-1] - t0, 1e-3))
-    if np.any(flat):
-        tf0 = float(t[flat][0])
-        tf1 = float(t[flat][-1])
-    else:
-        # Si no hay flattop claro, usa el instante del máximo
-        tp = float(t[np.nanargmax(I)])
-        tf0 = tf1 = tp
-    # Finalmente, nos aseguramos de agarrar correctamente todos los peaks del ramp-down
-    below_end = np.where((t >= tf1) & (I <= frac_umbral * Imax))[0]
+    # Suavizado ligero para no fragmentar el flat-top por dientes de sierra
+    dt = float(np.nanmedian(np.diff(t))) if len(t) > 1 else 0.01
+    win = max(5, int(round(0.4 / max(dt, 1e-4))) | 1)
+    if win >= len(I):
+        win = max(3, (len(I) // 2) | 1)
+    I_pad = np.pad(I, win // 2, mode='edge')
+    I_smooth = np.convolve(I_pad, np.ones(win) / win, mode='valid')[:len(I)]
+
+    # Suavizado mínimo (~0.08 ms) para preservar las crestas de los dientes de sierra
+    win_pk = max(3, int(round(0.08 / max(dt, 1e-4))) | 1)
+    I_pk = np.convolve(np.pad(I, win_pk // 2, mode='edge'), np.ones(win_pk) / win_pk, mode='valid')[:len(I)]
+
+    idx_peak = int(np.nanargmax(I_smooth))
+    tp = float(t[idx_peak])
+
+    # 2. Fin del plasma (t1) después del máximo
+    post_peak_mask = t >= tp
+    below_end = np.where(post_peak_mask & (I_smooth <= frac_umbral * Imax))[0]
     if len(below_end) > 0:
-        t1 = float(t[below_end[0]]) + margen_fin_ms
+        idx_fin = int(below_end[0])
+        t1 = float(t[idx_fin]) + margen_fin_ms
     else:
-        t1 = float(t[-1])
+        idx_post = np.where(post_peak_mask)[0]
+        if len(idx_post) > 0:
+            idx_fin = int(idx_post[int(np.nanargmin(I_smooth[idx_post]))])
+            t1 = float(t[idx_fin]) + margen_fin_ms
+        else:
+            idx_fin = len(t) - 1
+            t1 = float(t[-1])
+    t1 = min(t1, float(t[-1]))
+
+    # 3. Inicio del Flat-Top (tf0)
+    dur_est = max(t1 - t0, 1.0)
+    dI = np.gradient(I_smooth, t)
+    escala_pendiente = Imax / dur_est
+    inicio_flat = np.where(
+        (t >= t0) & (t <= tp) &
+        (I_smooth >= frac_flat * Imax) &
+        (dI < 0.85 * escala_pendiente))[0]
+
+    if len(inicio_flat) > 0 and idx_fin > idx_peak:
+        tf0 = float(t[inicio_flat[0]])
+
+        # 4. Fin del Flat-Top / Inicio del Ramp-Down (tf1):
+        # Recorremos de atrás hacia adelante desde idx_fin hasta idx_peak
+        tramo_rev = I_pk[idx_peak : idx_fin + 1][::-1]
+        peaks_rev, _ = find_peaks(
+            tramo_rev,
+            height=frac_flat * Imax,
+            prominence=0.015 * Imax,
+            distance=max(1, int(round(0.2 / max(dt, 1e-4)))),
+        )
+
+        if len(peaks_rev) > 0:
+            # El primer peak encontrado desde el final es el último peak del flat-top
+            idx_fin_flat = idx_fin - int(peaks_rev[0])
+        else:
+            # Respaldo si el flat-top es liso y no tiene oscilaciones
+            en_meseta_rev = np.where(tramo_rev >= frac_flat * Imax)[0]
+            idx_fin_flat = (idx_fin - int(en_meseta_rev[0])) if len(en_meseta_rev) > 0 else idx_peak
+
+        idx_fin_flat = max(inicio_flat[0], idx_fin_flat)
+        tf1 = float(t[idx_fin_flat])
+
+        if (tf1 - tf0) < 0.25:
+            tf0 = tf1 = tp
+    else:
+        tf0 = tf1 = tp
+
     return {
         'Start-Up': (t0, tf0),
         'Flat-Top': (tf0, tf1),
-        'Ramp-Down':(tf1, t1),
-    }
+        'Ramp-Down': (tf1, t1)}
 
 
 
@@ -332,11 +382,9 @@ def find_pulse_peaks(invert, time, volts, offset, rms_noise, k=3.5, min_dist_sec
     """Encuentra los peaks en los pulsos de centelleo de forma adaptativa.
     Devuelve amplitudes (en mV) y tiempos (en s)"""
     # Orientamos y convertimos la señal a mV
-    if invert==True:
-        # El detector entrega pulsos negativos (PMT) -> Caso CeB
+    if invert==True:                # El detector entrega pulsos negativos (PMT) -> Caso CeB
         signal = -volts * 1e3
-    else:
-        # El detector entrega pulsos positivos (SiPM) -> Caso LYSO
+    else:                           # El detector entrega pulsos positivos (SiPM) -> Caso LYSO
         signal = volts * 1e3
     # Restamos offset estimado para evaluar altura sobre la línea base
     offset = (-offset if invert else offset) * 1e3
@@ -351,8 +399,7 @@ def find_pulse_peaks(invert, time, volts, offset, rms_noise, k=3.5, min_dist_sec
         signal_centered, 
         prominence=threshold, 
         height=threshold, 
-        distance=distance_samples
-    )
+        distance=distance_samples)
     amplitudes = signal[locs]  # Amplitud cruda en mV (para mantener coherencia con el histograma)
     tiempos = time[locs]
     return amplitudes, tiempos
@@ -367,11 +414,9 @@ def choose_n_bins(n_pulsos):
 
 def find_edges_hist(pulse_amp, centellador, n_bins):
     """Recibe las amplitudes de los peaks en mV y calcula n y edges necesarios para graficar posteriormente el histograma"""
-    if centellador == "cebr":
-        # CeBr detecta hasta ~100 mV
+    if centellador == "cebr":               # CeBr detecta hasta ~100 mV
         rango_max = 250
-    elif centellador == "lyso":
-        # LYSO detecta hasta ~1070 mV
+    elif centellador == "lyso":             # LYSO detecta hasta ~1070 mV
         rango_max = 1200
     ampl = np.linspace(0, rango_max, n_bins)
     n, edges = np.histogram(pulse_amp, bins=ampl)
@@ -448,4 +493,3 @@ def ajustar_espectro(energia_eV, n_f, threshold_value=2):
     max_energy = np.log(threshold_value / A) / B
     Er = -1 / B
     return A, B, Er, max_energy
-

@@ -1,9 +1,24 @@
 import matplotlib.pyplot as plt
 from matplotlib.ticker import AutoMinorLocator
 from matplotlib.gridspec import GridSpec
+from matplotlib.patches import Patch
 import numpy as np
 
 from funciones_analisis_individual import procesamiento as proce
+
+
+# Por implementar: cambiar todo a esta paleta de colores, amigable por si se confunden colores
+PALETA_OKABE_ITO = {
+    "naranja": "#E69F00",
+    "azul_cielo": "#56B4E9",
+    "verde_azulado": "#009E73",
+    "amarillo": "#F0E442",
+    "azul_oscuro": "#0072B2",
+    "bermellon": "#D55E00",
+    "purpura": "#CC79A7",
+    "negro": "#000000"}
+
+
 
 # ----- GRÁFICOS -----
 
@@ -252,34 +267,76 @@ def graficar_cebr(shot_no, t_cebr, v_cebr, ip_data, bt_data, u_loop_data, ne_dat
     fig.tight_layout(rect=[0, 0, 1, 0.94])
     return fig, axes
 
-def graficar_lyso(axes, shot_no, t_lyso, v_lyso, ip_data, u_loop_data, ne_data):
-    ax1, ax2, ax3 = axes[0], axes[1], axes[2]
-    t_lyso_plot, v_lyso_plot = preparar_signal_grafico(t_lyso, v_lyso, invert=False)
+def graficar_lyso(shot_no, t_lyso, v_lyso, ip_data, bt_data, u_loop_data, ne_data, te_data, tau_data, fases):
+    """Genera el set de gráficos de la señal del LYSO con el resto de diagnósticos"""
+    fig, axes = plt.subplots(3, 2, figsize=(18, 14), sharex=True)
+    ax_ip, ax_bt = axes[0, 0], axes[0, 1]
+    ax_ul, ax_ne = axes[1, 0], axes[1, 1]
+    ax_te, ax_tau = axes[2, 0], axes[2, 1]
+    t_lyso_plot, v_lyso_plot = preparar_signal_grafico(t_lyso, v_lyso, fases=fases, invert=False)
+    t_ref = t_lyso_plot    # Para ajustar el eje x
     # Ip superpuesta
-    ax1.plot(t_lyso_plot, v_lyso_plot, lw=0.5, color='tab:green')
-    ax1b = ax1.twinx()
-    ax1b.plot(ip_data['time_ms'], ip_data['Ip'], color='tab:red')
-    ax1b.set_ylabel('Ip [kA]', color='tab:red')
-    ax1.set_xlim(-1, 40)
-    ax1.set_ylabel('LYSO [mV]')
-    ax1.set_title(f'Señal LYSO + Ip (shot {shot_no})')
+    ax_ip.plot(t_lyso_plot, v_lyso_plot, lw=0.5, color='tab:green')
+    ax_ip_2 = ax_ip.twinx()
+    ax_ip_2.plot(ip_data['time_ms'], ip_data['Ip'], color='tab:red', label='Ip (kA)')
+    ax_ip_2.set_ylabel('Ip [kA]', color='tab:red')
+    ax_ip.set_ylabel('LYSO [mV]')
+    ax_ip.set_title(f'Ip (shot {shot_no})')
+    ax_ip.set_xlim((-1, np.ceil(t_ref[-1])) if len(t_ref) > 0 else (-1, 40))
+    # Bt superpuesto
+    ax_bt.plot(t_lyso_plot, v_lyso_plot, lw=0.5, color='tab:green')
+    ax_bt_2 = ax_bt.twinx()
+    ax_bt_2.plot(bt_data['time_ms'], bt_data['Bt'], color='tab:olive', label='Bt (T)')
+    ax_bt_2.set_ylabel('Bt [T]', color='tab:olive')
+    ax_bt.set_ylabel('LYSO [mV]')
+    ax_bt.set_title(f'Bt (shot {shot_no})')
+    ax_bt.set_xlim((-1, np.ceil(t_ref[-1])) if len(t_ref) > 0 else (-1, 40))
     # Uloop superpuesto
-    ax2.plot(t_lyso_plot, v_lyso_plot, lw=0.5, color='tab:green')
-    ax2b = ax2.twinx()
-    ax2b.plot(u_loop_data['time_ms'], u_loop_data['U_loop'], color='tab:pink', label='U_loop (V)')
-    ax2b.set_ylabel('U_loop (V)', color='tab:pink')
-    ax2.set_xlim(-1, 40)
-    ax2.set_ylabel('LYSO [mV]')
-    ax2.set_title(f'Señal LYSO + U_loop (shot {shot_no})')
+    ax_ul.plot(t_lyso_plot, v_lyso_plot, lw=0.5, color='tab:green')
+    ax_ul_2 = ax_ul.twinx()
+    ax_ul_2.plot(u_loop_data['time_ms'], u_loop_data['U_loop'], color='tab:pink', label='U_loop (V)')
+    ax_ul_2.set_ylabel('Uloop [V]', color='tab:pink')
+    ax_ul.set_ylabel('LYSO [mV]')
+    ax_ul.set_title(f'U_loop (shot {shot_no})')
+    ax_ul.set_xlim((-1, np.ceil(t_ref[-1])) if len(t_ref) > 0 else (-1, 40))
     # ne superpuesta
-    ax3.plot(t_lyso_plot, v_lyso_plot, lw=0.5, color='tab:green')
-    ax3b = ax3.twinx()
-    ax3b.plot(ne_data['time_ms'], ne_data['ne'], color='tab:cyan', label='ne (m^-3)')
-    ax3b.set_ylabel('ne (m^-3)', color='tab:cyan')
-    ax3.set_xlim(-1, 40)
-    ax3.set_ylabel('LYSO [mV]')
-    ax3.set_title(f'Señal LYSO + ne (shot {shot_no})')    
-    return axes
+    ax_ne.plot(t_lyso_plot, v_lyso_plot, lw=0.5, color='tab:green')
+    ax_ne_2 = ax_ne.twinx()
+    ax_ne_2.plot(ne_data['time_ms'], ne_data['ne'], color='tab:cyan', label='ne (m^-3)')
+    ax_ne_2.set_ylabel('ne (m^-3)', color='tab:cyan')
+    ax_ne.set_ylabel('LYSO [mV]')
+    ax_ne.set_title(f'ne (shot {shot_no})')    
+    ax_ne.set_xlim((-1, np.ceil(t_ref[-1])) if len(t_ref) > 0 else (-1, 40))
+    # Te_0 superpuesta
+    ax_te.plot(t_lyso_plot, v_lyso_plot, lw=0.5, color='tab:green')
+    ax_te_2 = ax_te.twinx()
+    te_plot = te_data.copy()
+    if fases is not None and not te_plot.empty:
+        t_ini, t_fin = fases['Start-Up'][0], fases['Ramp-Down'][1]
+        te_plot = te_plot[(te_plot['time_ms'] >= t_ini) & (te_plot['time_ms'] <= t_fin)]
+    ax_te_2.plot(te_plot['time_ms'], te_plot['Te_0'], color='tab:purple', label='Te_0 (eV)')
+    ax_te_2.set_ylabel('Te (eV)', color='tab:purple')
+    ax_te.set_xlabel('Time (ms)')
+    ax_te.set_ylabel('LYSO [mV]')
+    ax_te.set_title(f'Te_0 (shot {shot_no})')    
+    ax_te.set_xlim((-1, np.ceil(t_ref[-1])) if len(t_ref) > 0 else (-1, 40))
+    # tau superpuesto
+    ax_tau.plot(t_lyso_plot, v_lyso_plot, lw=0.5, color='tab:green')
+    ax_tau_2 = ax_tau.twinx()
+    tau_plot = tau_data.copy()
+    if fases is not None and not tau_plot.empty:
+        t_ini, t_fin = fases['Start-Up'][0], fases['Ramp-Down'][1]
+        tau_plot = tau_plot[(tau_plot['time_ms'] >= t_ini) & (tau_plot['time_ms'] <= t_fin)]
+    ax_tau_2.plot(tau_plot['time_ms'], tau_plot['tau'] * 1e6, color='tab:brown', label='tau_e (us)')
+    ax_tau_2.set_ylabel('tau_e (us)', color='tab:brown')
+    ax_tau_2.set_ylim(0, 3000)
+    ax_tau.set_xlabel('Time (ms)')
+    ax_tau.set_ylabel('LYSO [mV]')
+    ax_tau.set_title(f'tau_e (shot {shot_no})')    
+    ax_tau.set_xlim((-1, np.ceil(t_ref[-1])) if len(t_ref) > 0 else (-1, 40))
+    fig.suptitle(f'Comparativa LYSO con diagnósticos básicos — shot {shot_no}', fontsize=14, y=0.96)
+    fig.tight_layout(rect=[0, 0, 1, 0.94])
+    return fig, axes
 
 def graficar_hist_cebr(ax, shot_no, n_cebr, edges, centre):
     """Genera histograma para CeBr"""
@@ -303,28 +360,6 @@ def graficar_hist_lyso(ax, shot_no, n_lyso, edges, centre):
     ax.set_title(f'Histograma LYSO (shot {shot_no})')
     # Escala logarítmica recomendada para ver colas de alta energía
     ax.set_yscale('log')
-    return ax
-
-def graficar_espectro(ax, energia_f, n_f, A, B, Er,  max_energy, log=True, ylim_bottom=1):
-    """Grafica el espectro en keV"""
-    E_fit = np.linspace(energia_f[0], energia_f[-1], 1000)
-    ax.errorbar(energia_f, n_f, yerr=np.sqrt(n_f), fmt='.',
-            color='purple', markersize=4, label=f'Datos filtrados CeBr')
-    label_fit = f'fit (E_max ≈ {max_energy:.1f} keV)'
-    ax.plot(E_fit, A * np.exp(B * E_fit), 'b-', lw=1.5, label=label_fit)
-    ax.set_xlabel('E [keV]')
-    ax.set_ylabel('N [-]')
-    ax.set_title(f'Espectro (Er ≈ {Er:.1f} keV)')
-    ax.xaxis.set_minor_locator(AutoMinorLocator(2))
-    ax.yaxis.set_minor_locator(AutoMinorLocator(2))
-    ax.grid(which='major', c='gray', linewidth=0.5, linestyle='solid') 
-    ax.grid(which='minor', c='gray', linewidth=0.3, linestyle='dashed')             
-    ax.spines['top'].set_visible(False)
-    ax.spines['right'].set_visible(False)
-    if log:
-        ax.set_yscale('log')
-        ax.set_ylim(bottom=ylim_bottom)
-    ax.legend(loc='best')
     return ax
 
 def hist_cebr_por_fases(shot_no, amp_cebr, bins_cebr, t_pk_cebr, fases):
@@ -390,3 +425,29 @@ def hist_lyso_por_fases(shot_no, amp_lyso, bins_lyso, t_pk_lyso, fases):
     fig.suptitle(f'Histograma LYSO por fases (Shot {shot_no})', fontsize=14)
     plt.tight_layout()
     plt.show()
+
+def graficar_espectro(ax, energia_f, n_f, A, B, Er,  max_energy, log=True, ylim_bottom=1):
+    """Grafica el espectro en keV"""
+    E_fit = np.linspace(energia_f[0], energia_f[-1], 1000)
+    ax.errorbar(energia_f, n_f, yerr=np.sqrt(n_f), fmt='.',
+            color='purple', markersize=4, label=f'Datos filtrados CeBr')
+    label_fit = f'fit (E_max ≈ {max_energy:.1f} keV)'
+    ax.plot(E_fit, A * np.exp(B * E_fit), 'b-', lw=1.5, label=label_fit)
+    ax.set_xlabel('E [keV]')
+    ax.set_ylabel('N [-]')
+    ax.set_title(f'Espectro (Er ≈ {Er:.1f} keV)')
+    ax.xaxis.set_minor_locator(AutoMinorLocator(2))
+    ax.yaxis.set_minor_locator(AutoMinorLocator(2))
+    ax.grid(which='major', c='gray', linewidth=0.5, linestyle='solid') 
+    ax.grid(which='minor', c='gray', linewidth=0.3, linestyle='dashed')             
+    ax.spines['top'].set_visible(False)
+    ax.spines['right'].set_visible(False)
+    if log:
+        ax.set_yscale('log')
+        ax.set_ylim(bottom=ylim_bottom)
+    ax.legend(loc='best')
+    return ax
+
+
+
+# ----- FICHAS ----
