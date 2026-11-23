@@ -274,36 +274,42 @@ def find_plasma_formation_time(ip_data, threshold=0.01):
     above = np.where(ip > threshold * max_ip)[0]
     return float(time[above[0]]) if len(above) > 0 else np.nan
 
-def fases_desde_ip(ip_data, frac_inicio=0.03, frac_umbral=0.05, frac_flat=0.85, margen_fin_ms=0.10):
+def fases_desde_ip(ip_data, frac_inicio=0.03, frac_umbral=0.05, frac_flat_inicio=0.80, frac_pendiente_codo=0.15,
+                   frac_altura_pico=0.65, prominencia_rel=0.008, dist_picos_ms=0.15, margen_fin_ms=0.10):
     """Separa la descarga en Start-Up, Flat-Top y Ramp_Dowm (tiempo en MILISEGUNDOS)"""
+    # La IA ayudó porque no lograba establecer bien el inicio del ramp-down.
+    # En esta versión, el inicio del ramp-down se fija en el último peak detectado antes de la caída
+    # brusca de Ip (si estamos en caso de dientes de sierra), o en el último codo
     if ip_data.empty or 'Ip' not in ip_data.columns:
         return None
     t, I = corregir_offset_ip(ip_data)
-    # Identifiquemos la corriente máxima
+    # Identificamos la corriente máxima
     Imax = np.nanmax(I)
     if not np.isfinite(Imax) or Imax <= 0:
         return None
-    # Filtremos según inicio de la descarga
+    # y la pendiente
+    dt = float(np.nanmedian(np.diff(t))) if len(t) > 1 else 0.01
+    dt = max(dt, 1e-5)
+    # Ahora sí, primero filtramos según inicio de la descarga (t0)
     above_start = np.where(I > frac_inicio * Imax)[0]
     if len(above_start) == 0:
         return None
-    t0 = float(t[above_start[0]])
-    # Suavizado ligero para no fragmentar el flat-top por dientes de sierra
-    dt = float(np.nanmedian(np.diff(t))) if len(t) > 1 else 0.01
-    win = max(5, int(round(0.4 / max(dt, 1e-4))) | 1)
-    if win >= len(I):
-        win = max(3, (len(I) // 2) | 1)
-    I_pad = np.pad(I, win // 2, mode='edge')
-    I_smooth = np.convolve(I_pad, np.ones(win) / win, mode='valid')[:len(I)]
-
-    # Suavizado mínimo (~0.08 ms) para preservar las crestas de los dientes de sierra
-    win_pk = max(3, int(round(0.08 / max(dt, 1e-4))) | 1)
-    I_pk = np.convolve(np.pad(I, win_pk // 2, mode='edge'), np.ones(win_pk) / win_pk, mode='valid')[:len(I)]
-
+    idx_t0 = int(above_start[0])
+    t0 = float(t[idx_t0])
+    # Segundo, hacemos un suavizado Savitzky-Golay:
+    # - I_smooth (~0.4 ms): tendencia general y derivadas sin ruido
+    # - I_pk (~0.06 ms): preserva crestas rápidas de dientes de sierra
+    max_len_impar = len(I) - (1 - len(I) % 2)
+    win_smooth = min(max(5, int(round(0.40 / dt)) | 1), max_len_impar)
+    I_smooth = signal.savgol_filter(I, win_smooth, polyorder=3) if win_smooth >= 5 else I.copy()
+    if dt <= 0.015 and max_len_impar >= 5:
+        win_pk = min(max(5, int(round(0.06 / dt)) | 1), max_len_impar)
+        I_pk = signal.savgol_filter(I, win_pk, polyorder=2)
+    else:
+        I_pk = I.copy()
     idx_peak = int(np.nanargmax(I_smooth))
     tp = float(t[idx_peak])
-
-    # 2. Fin del plasma (t1) después del máximo
+    # Tercero, calculamos el fin del plasma (t1) posterior al máximo
     post_peak_mask = t >= tp
     below_end = np.where(post_peak_mask & (I_smooth <= frac_umbral * Imax))[0]
     if len(below_end) > 0:
@@ -318,45 +324,76 @@ def fases_desde_ip(ip_data, frac_inicio=0.03, frac_umbral=0.05, frac_flat=0.85, 
             idx_fin = len(t) - 1
             t1 = float(t[-1])
     t1 = min(t1, float(t[-1]))
-
-    # 3. Inicio del Flat-Top (tf0)
-    dur_est = max(t1 - t0, 1.0)
+    # Luego ya podemos definir el inicio del Flat-Top (tf0):
+    # Comparamos la pendiente local con la tasa característica de subida en Start-Up
     dI = np.gradient(I_smooth, t)
-    escala_pendiente = Imax / dur_est
+    if idx_peak > idx_t0:
+        pendiente_subida = float(np.nanpercentile(dI[idx_t0 : idx_peak + 1], 85))
+    else:
+        pendiente_subida = Imax / max(tp - t0, 0.1)
     inicio_flat = np.where(
         (t >= t0) & (t <= tp) &
-        (I_smooth >= frac_flat * Imax) &
-        (dI < 0.85 * escala_pendiente))[0]
-
-    if len(inicio_flat) > 0 and idx_fin > idx_peak:
-        tf0 = float(t[inicio_flat[0]])
-
-        # 4. Fin del Flat-Top / Inicio del Ramp-Down (tf1):
-        # Recorremos de atrás hacia adelante desde idx_fin hasta idx_peak
-        tramo_rev = I_pk[idx_peak : idx_fin + 1][::-1]
-        peaks_rev, _ = find_peaks(
-            tramo_rev,
-            height=frac_flat * Imax,
-            prominence=0.015 * Imax,
-            distance=max(1, int(round(0.2 / max(dt, 1e-4)))),
-        )
-
-        if len(peaks_rev) > 0:
-            # El primer peak encontrado desde el final es el último peak del flat-top
-            idx_fin_flat = idx_fin - int(peaks_rev[0])
+        (I_smooth >= frac_flat_inicio * Imax) &
+        (dI <= 0.25 * pendiente_subida))[0]
+    if len(inicio_flat) > 0 and idx_fin > idx_t0:
+        idx_tf0 = int(inicio_flat[0])
+        tf0 = float(t[idx_tf0])
+        # Ahora sí ya podemos ver el fin del Flat-Top / inicio del Ramp-Down (tf1):
+        # a) Ubicamos la caída final empinada (donde Ip cruza 0.65*Imax por última vez)
+        bajada = -dI
+        altos = np.where((np.arange(len(I)) >= idx_tf0) &
+                         (np.arange(len(I)) <= idx_fin) &
+                         (I_smooth >= frac_altura_pico * Imax))[0]
+        idx_ultimo_alto = int(altos[-1]) if len(altos) > 0 else idx_peak
+        tramo_caida = bajada[idx_ultimo_alto : idx_fin + 1]
+        if len(tramo_caida) > 0 and np.nanmax(tramo_caida) > 0:
+            idx_steep = idx_ultimo_alto + int(np.nanargmax(tramo_caida))
+            max_bajada = float(bajada[idx_steep])
         else:
-            # Respaldo si el flat-top es liso y no tiene oscilaciones
-            en_meseta_rev = np.where(tramo_rev >= frac_flat * Imax)[0]
-            idx_fin_flat = (idx_fin - int(en_meseta_rev[0])) if len(en_meseta_rev) > 0 else idx_peak
-
-        idx_fin_flat = max(inicio_flat[0], idx_fin_flat)
+            idx_steep = idx_fin
+            max_bajada = float(np.nanmax(bajada[idx_tf0 : idx_fin + 1]))
+        # b) Retrocedemos desde la caída empinada hasta que la pendiente se aplane
+        bajada_rev = bajada[idx_tf0 : idx_steep + 1][::-1]
+        codo_rev = np.where(bajada_rev <= frac_pendiente_codo * max_bajada)[0]
+        idx_codo = (idx_steep - int(codo_rev[0])) if len(codo_rev) > 0 else idx_ultimo_alto
+        # c) Hacemos un refinamiento local: si hay un diente de sierra pegado al codo (como el shot 46470), lo toma;
+        # si la curva es lisa (como el shot 50958), ubica la esquina exacta por curvatura.
+        win_busqueda = max(3, int(round(0.70 / dt)))
+        i_ini_pk = max(idx_tf0 - 2, idx_codo - win_busqueda)
+        i_fin_pk = min(idx_fin, idx_steep)
+        dist_samples = max(1, int(round(dist_picos_ms / dt)))
+        peaks_codo, _ = find_peaks(
+            I_pk[i_ini_pk : i_fin_pk + 1],
+            height=frac_altura_pico * Imax,
+            prominence=prominencia_rel * Imax,
+            distance=dist_samples)
+        if len(peaks_codo) > 0:
+            # Último diente de sierra justo antes de la caída brusca
+            idx_fin_flat = i_ini_pk + int(peaks_codo[-1])
+        else:
+            # Usamos método geométrico de la cuerda (Kneedle): máxima altura sobre la cuerda local
+            rad = max(3, int(round(0.35 / dt)))
+            i_a = max(idx_tf0, idx_codo - rad)
+            i_b = min(idx_fin, idx_codo + rad)
+            if i_b > i_a + 1:
+                t_loc = t[i_a : i_b + 1]
+                y_loc = I_pk[i_a : i_b + 1]
+                cuerda = y_loc[0] + (y_loc[-1] - y_loc[0]) * (t_loc - t_loc[0]) / max(t_loc[-1] - t_loc[0], 1e-6)
+                idx_fin_flat = i_a + int(np.nanargmax(y_loc - cuerda))
+            else:
+                idx_fin_flat = idx_codo
+        idx_fin_flat = max(idx_tf0, idx_fin_flat)
         tf1 = float(t[idx_fin_flat])
-
-        if (tf1 - tf0) < 0.25:
+        if (tf1 - tf0) < 0.20:
             tf0 = tf1 = tp
     else:
         tf0 = tf1 = tp
-
+    # Por si no hay flat-top:
+    if (tf1 - tf0) < 0.20:
+        # Usa I_pk (suavizado fino) para clavar el vértice exacto del pico
+        idx_apex = int(np.nanargmax(I_pk[idx_t0 : idx_fin + 1])) + idx_t0
+        tf0 = tf1 = float(t[idx_apex])
+            
     return {
         'Start-Up': (t0, tf0),
         'Flat-Top': (tf0, tf1),

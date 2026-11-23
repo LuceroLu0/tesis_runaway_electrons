@@ -107,7 +107,7 @@ def cargar_shot(shot_no, imprimir=True):
         print(f"  tau_e(med) = {tau_med_us:.1f} us")
         print(f"  La descarga empezó a los {t_ini:.3f} ms y terminó a los {t_fin:.3f} ms")
         for nombre, (t_inicio, t_fin) in fases.items():
-            print(f"  {nombre} : [{(t_inicio)*1e3:.3f}, {(t_fin)*1e3:.3f}] ms")
+            print(f"  {nombre} : [{t_inicio:.3f}, {t_fin:.3f}] ms")
         print(f"  Duración total: {duracion_ms:.3f} ms")
         print(f"  CeBr-a (ch{canal_cebr}): pulsos = {conteos_cebr['Total']} ({tasas_cebr['Total']:.1f}/ms)")
         print(f"    Start-Up: {conteos_cebr['Start-Up']} ({tasas_cebr['Start-Up']:.1f}/ms)")
