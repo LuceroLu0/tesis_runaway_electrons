@@ -14,21 +14,27 @@ GOLEM = "http://golem.fjfi.cvut.cz/shots"
 
 def contar_pulsos_por_fase(t_peaks_ms, fases):
     """Cuenta cuántos pulsos caen dentro de cada fase de Ip. Así, calcula la tasa (pulsos/ms) y duración (ms)"""
-    conteos = {'Start-Up': 0, 'Flat-Top': 0, 'Ramp-Down': 0, 'Total': int(len(t_peaks_ms))}
+    conteos = {'Start-Up': 0, 'Flat-Top': 0, 'Ramp-Down': 0, 'Total': 0}
     duraciones = {'Start-Up': 0.0, 'Flat-Top': 0.0, 'Ramp-Down': 0.0, 'Total': 0.0}
-    tasas = {'Start-Up': 0.0, 'Flat-Top': 0.0, 'Ramp-Down': 0.0, 'Total': 0.0}
+    tasas = {'Start-Up': np.nan, 'Flat-Top': np.nan, 'Ramp-Down': np.nan, 'Total': np.nan}
     if fases is not None:
         for fase in ('Start-Up', 'Flat-Top', 'Ramp-Down'):
             if fase in fases and fases[fase] is not None:
                 t_ini, t_fin = fases[fase]
                 if not (np.isnan(t_ini) or np.isnan(t_fin)):
-                    conteos[fase] = int(np.sum((t_peaks_ms >= t_ini) & (t_peaks_ms <= t_fin)))
+                    # Definimos bien los intérvalos
+                    if fase == 'Ramp-Down':
+                        mask = (t_peaks_ms >= t_ini) & (t_peaks_ms <= t_fin)
+                    else:
+                        mask = (t_peaks_ms >= t_ini) & (t_peaks_ms < t_fin)
+                    conteos[fase] = int(np.sum(mask))
                     dt_fase = max(0.0, float(t_fin - t_ini))
                     duraciones[fase] = dt_fase
-                    tasas[fase] = conteos[fase] / dt_fase if dt_fase > 0 else 0.0
+                    tasas[fase] = conteos[fase] / dt_fase if dt_fase > 0 else np.nan
+        conteos['Total'] = conteos['Start-Up'] + conteos['Flat-Top'] + conteos['Ramp-Down']
         dt_total = max(0.0, float(fases['Ramp-Down'][1] - fases['Start-Up'][0]))
         duraciones['Total'] = dt_total
-        tasas['Total'] = conteos['Total'] / dt_total if dt_total > 0 else 0.0       
+        tasas['Total'] = conteos['Total'] / dt_total if dt_total > 0 else np.nan
     return conteos, tasas, duraciones
 
 
