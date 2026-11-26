@@ -82,8 +82,8 @@ def graficar_con_ip(ax, shot_no, t_cebr, v_cebr, t_lyso, v_lyso, ip_data, fases=
     t_cebr_plot, v_cebr_plot = preparar_signal_grafico(t_cebr, v_cebr, fases=fases, invert=True)
     t_lyso_plot, v_lyso_plot = preparar_signal_grafico(t_lyso, v_lyso, fases=fases, invert=False)
     # Ahora sí, graficamos
-    ax.plot(t_lyso_plot, v_lyso_plot, color=TABLEAU["verde"], label='LYSO (mV)')
-    ax.plot(t_cebr_plot, v_cebr_plot, color=TABLEAU["azul"], label='CeBr-a (mV)')
+    ax.plot(t_lyso_plot, v_lyso_plot, color=TABLEAU["verde"], label='LYSO (mV)', lw=0.4)
+    ax.plot(t_cebr_plot, v_cebr_plot, color=TABLEAU["azul"], label='CeBr-a (mV)', lw=0.4)
     ax_ip.plot(ip_data['time_ms'], ip_data['Ip'], color=TABLEAU["rojo"], label='Ip (kA)')
     ax.set_xlabel('Time (ms)')
     ax.set_ylabel('V (mV)')
@@ -104,8 +104,8 @@ def graficar_con_bt(ax, shot_no, t_cebr, v_cebr, t_lyso, v_lyso, bt_data, fases=
     t_cebr_plot, v_cebr_plot = preparar_signal_grafico(t_cebr, v_cebr, fases=fases, invert=True)
     t_lyso_plot, v_lyso_plot = preparar_signal_grafico(t_lyso, v_lyso, fases=fases, invert=False)
     # Graficamos
-    ax.plot(t_lyso_plot, v_lyso_plot, color=TABLEAU["verde"], label='LYSO (mV)')
-    ax.plot(t_cebr_plot, v_cebr_plot, color=TABLEAU["azul"], label='CeBr-a (mV)')
+    ax.plot(t_lyso_plot, v_lyso_plot, color=TABLEAU["verde"], label='LYSO (mV)', lw=0.4)
+    ax.plot(t_cebr_plot, v_cebr_plot, color=TABLEAU["azul"], label='CeBr-a (mV)', lw=0.4)
     ax_bt.plot(bt_data['time_ms'], bt_data['Bt'], color=TABLEAU["amarillo"], label='Bt (T)')
     ax.set_xlabel('Time (ms)')
     ax.set_ylabel('V (mV)')
@@ -126,8 +126,8 @@ def graficar_con_u_loop(ax, shot_no, t_cebr, v_cebr, t_lyso, v_lyso, u_loop_data
     t_cebr_plot, v_cebr_plot = preparar_signal_grafico(t_cebr, v_cebr, fases=fases, invert=True)
     t_lyso_plot, v_lyso_plot = preparar_signal_grafico(t_lyso, v_lyso, fases=fases, invert=False)
     # Graficamos
-    ax.plot(t_lyso_plot, v_lyso_plot, color=TABLEAU["verde"], label='LYSO (mV)')
-    ax.plot(t_cebr_plot, v_cebr_plot, color=TABLEAU["azul"], label='CeBr-a (mV)')
+    ax.plot(t_lyso_plot, v_lyso_plot, color=TABLEAU["verde"], label='LYSO (mV)', lw=0.4)
+    ax.plot(t_cebr_plot, v_cebr_plot, color=TABLEAU["azul"], label='CeBr-a (mV)', lw=0.4)
     ax_loop.plot(u_loop_data['time_ms'], u_loop_data['U_loop'], color=TABLEAU["rosado"], label='U_loop (V)')
     ax.set_xlabel('Time (ms)')
     ax.set_ylabel('V (mV)')
@@ -148,8 +148,8 @@ def graficar_con_ne(ax, shot_no, t_cebr, v_cebr, t_lyso, v_lyso, ne_data, fases=
     t_cebr_plot, v_cebr_plot = preparar_signal_grafico(t_cebr, v_cebr, fases=fases, invert=True)
     t_lyso_plot, v_lyso_plot = preparar_signal_grafico(t_lyso, v_lyso, fases=fases, invert=False)
     # Graficamos
-    ax.plot(t_lyso_plot, v_lyso_plot, color=TABLEAU["verde"], label='LYSO (mV)')
-    ax.plot(t_cebr_plot, v_cebr_plot, color=TABLEAU["azul"], label='CeBr-a (mV)')
+    ax.plot(t_lyso_plot, v_lyso_plot, color=TABLEAU["verde"], label='LYSO (mV)', lw=0.4)
+    ax.plot(t_cebr_plot, v_cebr_plot, color=TABLEAU["azul"], label='CeBr-a (mV)', lw=0.4)
     ax_ne.plot(ne_data['time_ms'], ne_data['ne'], color=TABLEAU["celeste"], label='ne (m^-3)')
     ax.set_xlabel('Time (ms)')
     ax.set_ylabel('V (mV)')
@@ -175,8 +175,8 @@ def graficar_con_te(ax, shot_no, t_cebr, v_cebr, t_lyso, v_lyso, te_data, fases=
         t_ini, t_fin = fases['Start-Up'][0], fases['Ramp-Down'][1]
         te_plot = te_plot[(te_plot['time_ms'] >= t_ini) & (te_plot['time_ms'] <= t_fin)]
     # Ahora sí, graficamos
-    ax.plot(t_lyso_plot, v_lyso_plot, color=TABLEAU["verde"], label='LYSO (mV)')
-    ax.plot(t_cebr_plot, v_cebr_plot, color=TABLEAU["azul"], label='CeBr-a (mV)')
+    ax.plot(t_lyso_plot, v_lyso_plot, color=TABLEAU["verde"], label='LYSO (mV)', lw=0.4)
+    ax.plot(t_cebr_plot, v_cebr_plot, color=TABLEAU["azul"], label='CeBr-a (mV)', lw=0.4)
     ax_te.plot(te_plot['time_ms'], te_plot['Te_0'], color=TABLEAU["morado"], label='Te_0 (eV)')
     ax.set_xlabel('Time (ms)')
     ax.set_ylabel('V (mV)')
@@ -202,8 +202,8 @@ def graficar_con_tau(ax, shot_no, t_cebr, v_cebr, t_lyso, v_lyso, tau_data, fase
         t_ini, t_fin = fases['Start-Up'][0], fases['Ramp-Down'][1]
         tau_plot = tau_plot[(tau_plot['time_ms'] >= t_ini) & (tau_plot['time_ms'] <= t_fin)]
     # Graficamos
-    ax.plot(t_lyso_plot, v_lyso_plot, color=TABLEAU["verde"], label='LYSO (mV)')
-    ax.plot(t_cebr_plot, v_cebr_plot, color=TABLEAU["azul"], label='CeBr-a (mV)')
+    ax.plot(t_lyso_plot, v_lyso_plot, color=TABLEAU["verde"], label='LYSO (mV)', lw=0.4)
+    ax.plot(t_cebr_plot, v_cebr_plot, color=TABLEAU["azul"], label='CeBr-a (mV)', lw=0.4)
     ax_tau.plot(tau_plot['time_ms'], tau_plot['tau'] * 1e6, color=TABLEAU["cafe"], label='tau_e (us)')
     ax.set_xlabel('Time (ms)')
     ax.set_ylabel('V (mV)')
@@ -550,3 +550,45 @@ def ficha_histogramas(shot_no, n_cebr, e_cebr, c_cebr, amp_cebr, bins_cebr, t_pk
     # ---- Ajuste final y mostrar ----
     fig.suptitle(f'Distribución de amplitudes total y por fases — shot {shot_no}', fontsize=14)
     plt.show()
+
+
+
+# ----- EXTRAS -----
+def graficar_con_ip_zoom(axes, shot_no, t_cebr, v_cebr, t_lyso, v_lyso, ip_data, fases, t_zoom=(7.8, 8.6)):
+    """Genera el gráfico con la señal de los scintillator + corriente de plasma (twinx)"""
+    ax_cebr, ax_lyso = axes[0], axes[1]
+    t_cebr_plot, v_cebr_plot = preparar_signal_grafico(t_cebr, v_cebr, fases=fases, invert=True)
+    t_lyso_plot, v_lyso_plot = preparar_signal_grafico(t_lyso, v_lyso, fases=fases, invert=False)
+    
+    ax_cebr_ip = ax_cebr.twinx()
+    ax_cebr.plot(t_cebr_plot, v_cebr_plot, color=TABLEAU["azul"], label='CeBr-a (mV)', lw=0.4)
+    ax_cebr_ip.plot(ip_data['time_ms'], ip_data['Ip'], color=TABLEAU["rojo"], label='Ip (kA)')
+    ax_cebr.set_xlabel('Time (ms)')
+    ax_cebr.set_ylabel('V (mV)')
+    ax_cebr_ip.set_ylabel('Ip (kA)', color=TABLEAU["rojo"])
+    # Ajustamos para el zoom
+    ax_cebr.set_xlim(t_zoom)
+    ax_cebr.set_title(f'Señal CeBr-a + Ip')
+    ax_cebr_ip.legend(loc='upper right')
+    ax_lyso_ip = ax_lyso.twinx()
+    ax_lyso.plot(t_lyso_plot, v_lyso_plot, color=TABLEAU["verde"], label='CeBr-a (mV)', lw=0.4)
+    ax_lyso_ip.plot(ip_data['time_ms'], ip_data['Ip'], color=TABLEAU["rojo"], label='Ip (kA)')
+    ax_lyso.set_xlabel('Time (ms)')
+    ax_lyso.set_ylabel('V (mV)')
+    ax_lyso_ip.set_ylabel('Ip (kA)', color=TABLEAU["rojo"])
+    # Ajustamos para el zoom
+    ax_lyso.set_xlim(t_zoom)
+    ax_lyso.set_title(f'Señal LYSO + Ip')
+    ax_lyso_ip.legend(loc='upper right')
+    # Fases:
+    graficar_fases(ax_cebr, fases, mostrar_leyenda=False)
+    graficar_fases(ax_lyso, fases, mostrar_leyenda=False)
+    fig = ax_cebr.figure
+    h_cebr, l_cebr = ax_cebr.get_legend_handles_labels()
+    h_lyso, l_lyso = ax_lyso.get_legend_handles_labels()
+    # Combinamos LYSO + CeBr-a + las 3 fases
+    handles = [h_lyso[0]] + h_cebr
+    labels = [l_lyso[0]] + l_cebr
+    fig.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, 0.94),
+                ncol=len(labels), frameon=True)
+    return axes
