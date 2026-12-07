@@ -2,7 +2,19 @@ import matplotlib.pyplot as plt
 from matplotlib.gridspec import GridSpec
 import numpy as np
 
-from funciones_analisis_individual.visualizacion import preparar_signal_grafico
+from funciones_analisis_individual.visualizacion import preparar_signal_grafico, graficar_fases
+
+TABLEAU = {
+    "azul": "#1F77B4",
+    "naranjo": "#FF7F0E",
+    "verde": "#2CA02C",
+    "rojo": "#D62728",
+    "celeste": "#17BECF",
+    "amarillo": "#BCBD22",
+    "morado": "#9467BD",
+    "rosado": "#E377C2",
+    "cafe": "#8C564B",
+    "gris": "#7F7F7F"}
 
 
 def calcular_xlim_grupo(datos_grupo, margen_fin_ms=3.5, paso_redondeo_ms=5.0):
@@ -37,7 +49,10 @@ def graficar_centelladores_grupo(datos_grupo, titulo="Señales HXR por disparo (
     alto_fig = max(5.5, 2.7 * n_shots)
     fig, axes = plt.subplots(n_shots, 2, figsize=(13, alto_fig), sharex=True,
                              sharey='col' if mismo_eje_y else False,squeeze=False)
-    colores = plt.cm.tab10.colors
+    colores = list(TABLEAU.values())
+
+    # Implementemos que se vean las fases en estos gráficos
+    handles_fases, labels_fases = [], []
 
     for idx, (shot_no, data) in enumerate(datos_grupo.items()):
         color = colores[idx % len(colores)]
@@ -45,12 +60,18 @@ def graficar_centelladores_grupo(datos_grupo, titulo="Señales HXR por disparo (
         t0 = obtener_t0(data) if alinear_t_inicio else 0.0
         ax_cebr, ax_lyso = axes[idx, 0], axes[idx, 1]
 
+        # Preparamos fases desplazadas por si t0 != 0
+        fases = data.get('fases')
+        fases_plot = {nombre: (ti - t0 if ti is not None else None, tf - t0 if tf is not None else None)
+                    for nombre, (ti, tf) in fases.items()}
+
         t_cebr, v_cebr = data.get('CeBr', (np.array([]), np.array([])))
         t_cebr_plot, v_cebr_plot = preparar_signal_grafico(t_cebr, v_cebr, invert=True)
         if len(t_cebr_plot) > 0:
             ax_cebr.plot(t_cebr_plot - t0, v_cebr_plot, color=color, lw=0.6, label=label)
         ax_cebr.set_ylabel('CeBr-a [mV]')
         ax_cebr.legend(loc='upper right', frameon=True)
+        graficar_fases(ax_cebr, fases_plot, mostrar_leyenda=False)
         ax_cebr.grid(True, linestyle='--', alpha=0.4)
         ax_cebr.set_xlim(xlim)
 
@@ -60,17 +81,33 @@ def graficar_centelladores_grupo(datos_grupo, titulo="Señales HXR por disparo (
             ax_lyso.plot(t_lyso_plot - t0, v_lyso_plot, color=color, lw=0.6, label=label)
         ax_lyso.set_ylabel('LYSO [mV]')
         ax_lyso.legend(loc='upper right', frameon=True)
+        graficar_fases(ax_lyso, fases_plot, mostrar_leyenda=False)
         ax_lyso.grid(True, linestyle='--', alpha=0.4)
         ax_lyso.set_xlim(xlim)
+
+        # Guardamos los handles de las fases una sola vez (de la primera descarga que las tenga)
+        if not handles_fases:
+            h, l = ax_cebr.get_legend_handles_labels()
+            for hi, li in zip(h, l):
+                if li.startswith('Fase:'):
+                    handles_fases.append(hi)
+                    labels_fases.append(li)
 
     xlabel = 'Tiempo desde inicio de $I_p$, $t - t_0$ [ms]' if alinear_t_inicio else 'Tiempo [ms]'
     axes[0, 0].set_title('Centellador CeBr-a', fontsize=12)
     axes[0, 1].set_title('Centellador LYSO', fontsize=12)
-    axes[-1, 0].set_xlabel('Tiempo [ms]')
-    axes[-1, 1].set_xlabel('Tiempo [ms]')
+    axes[-1, 0].set_xlabel(xlabel)
+    axes[-1, 1].set_xlabel(xlabel)
+
+    # Leyenda compartida arriba al centro para las fases
+    if handles_fases:
+        fig.legend(handles_fases, labels_fases, loc='upper center',
+                   bbox_to_anchor=(0.5, 1.0 - (0.38 / alto_fig)), ncol=3, frameon=True)
+        fig.subplots_adjust(top=1.0 - (1.05 / alto_fig))
+    else:
+        fig.subplots_adjust(top=1.0 - (0.75 / alto_fig))
 
     fig.suptitle(titulo, fontsize=14, y=0.98)
-    fig.subplots_adjust(top=1.0 - (0.75 / alto_fig))
     return fig, axes
 
 
@@ -86,7 +123,7 @@ def graficar_comparativa_grupo(datos_grupo, titulo="Comparativa de descargas", e
     ax_ip, ax_bt = axes[0, 0], axes[0, 1]
     ax_ul, ax_ne = axes[1, 0], axes[1, 1]
     ax_te, ax_tau = axes[2, 0], axes[2, 1]
-    colores = plt.cm.tab10.colors
+    colores = list(TABLEAU.values())
 
     for idx, (shot_no, data) in enumerate(datos_grupo.items()):
         color = colores[idx % len(colores)]
@@ -188,10 +225,10 @@ def graficar_tendencia_grupo(datos_grupo, valores_x, nombre_param_x="$B_{t,\\max
     fig, (ax_cebr, ax_lyso, ax_pulsos) = plt.subplots(1, 3, figsize=(17, 4.8))
 
     # Panel 1: Conteos HXR por fase CeBr
-    ax_cebr.plot(x, tot_cebr, 'o-', color='black', lw=1.8, label='Total')
-    ax_cebr.plot(x, su_cebr, 's--', color='tab:green', label='Start-Up')
-    ax_cebr.plot(x, ft_cebr, '^--', color='tab:orange', label='Flat-Top')
-    ax_cebr.plot(x, rd_cebr, 'd--', color='tab:red', label='Ramp-Down')
+    ax_cebr.plot(x, tot_cebr, 'o-', color=TABLEAU["gris"], lw=1.8, label='Total')
+    ax_cebr.plot(x, su_cebr, 's--', color=TABLEAU["verde"], label='Start-Up')
+    ax_cebr.plot(x, ft_cebr, '^--', color=TABLEAU["naranjo"], label='Flat-Top')
+    ax_cebr.plot(x, rd_cebr, 'd--', color=TABLEAU["rojo"], label='Ramp-Down')
     # En el eje x tendremos el parámetro que estamos variando en el grupo
     ax_cebr.set_xlabel(nombre_param_x)
     ax_cebr.set_ylabel(f'{unidad_y} (CeBr-a)')
@@ -200,10 +237,10 @@ def graficar_tendencia_grupo(datos_grupo, valores_x, nombre_param_x="$B_{t,\\max
     ax_cebr.legend()
     
     # Panel 2: Conteos HXR por fase LYSO
-    ax_lyso.plot(x, tot_lyso, 'o-', color='black', lw=1.8, label='Total')
-    ax_lyso.plot(x, su_lyso, 's--', color='tab:green', label='Start-Up')
-    ax_lyso.plot(x, ft_lyso, '^--', color='tab:orange', label='Flat-Top')
-    ax_lyso.plot(x, rd_lyso, 'd--', color='tab:red', label='Ramp-Down')
+    ax_lyso.plot(x, tot_lyso, 'o-', color=TABLEAU["gris"], lw=1.8, label='Total')
+    ax_lyso.plot(x, su_lyso, 's--', color=TABLEAU["verde"], label='Start-Up')
+    ax_lyso.plot(x, ft_lyso, '^--', color=TABLEAU["naranjo"], label='Flat-Top')
+    ax_lyso.plot(x, rd_lyso, 'd--', color=TABLEAU["rojo"], label='Ramp-Down')
     ax_lyso.set_xlabel(nombre_param_x)
     ax_lyso.set_ylabel(f'{unidad_y} (LYSO)')
     ax_lyso.set_title('Actividad RE por fase — LYSO')
@@ -212,11 +249,11 @@ def graficar_tendencia_grupo(datos_grupo, valores_x, nombre_param_x="$B_{t,\\max
 
     # Panel 3: Densidad máxima y duración del plasma
     ax_pulsos_dur = ax_pulsos.twinx()
-    l1 = ax_pulsos.plot(x, ne_max, 'o-', color='tab:cyan', lw=1.8, label='$n_{e,\\max}$ [$10^{18}\\,\\mathrm{m}^{-3}$]')
-    l2 = ax_pulsos_dur.plot(x, duracion, 's--', color='tab:blue', lw=1.5, label='Duración plasma [ms]')
+    l1 = ax_pulsos.plot(x, ne_max, 'o-', color=TABLEAU["celeste"], lw=1.8, label='$n_{e,\\max}$ [$10^{18}\\,\\mathrm{m}^{-3}$]')
+    l2 = ax_pulsos_dur.plot(x, duracion, 's--', color=TABLEAU["morado"], lw=1.5, label='Duración plasma [ms]')
     ax_pulsos.set_xlabel(nombre_param_x)
     ax_pulsos.set_ylabel('$n_{e,\\max}$ [$10^{18}\\,\\mathrm{m}^{-3}$]', color='tab:cyan')
-    ax_pulsos_dur.set_ylabel('Duración [ms]', color='tab:blue')
+    ax_pulsos_dur.set_ylabel('Duración [ms]', color=TABLEAU["morado"])
     ax_pulsos.set_title('Densidad y duración de la descarga')
     ax_pulsos.grid(True, linestyle='--', alpha=0.4)
     lineas = l1 + l2
